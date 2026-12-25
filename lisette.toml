@@ -25,3 +25,5 @@ version = "0.1.0"
 "golang.org/x/net" = { version = "v0.59.0", via = ["github.com/egoist/mygo"] }
 "golang.org/x/sys" = { version = "v0.48.0", via = ["github.com/cloudflare/circl", "github.com/tphakala/simd", "golang.org/x/crypto", "golang.org/x/image"] }
 "golang.org/x/text" = { version = "v0.43.0", via = ["github.com/egoist/mygo"] }
+"github.com/go-fast-docs/go-fast-pdf" = "v0.17.1"
+"github.com/go-fast-docs/go-fast-core" = { version = "v0.15.1", via = ["github.com/go-fast-docs/go-fast-pdf"] }

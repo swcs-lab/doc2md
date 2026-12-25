@@ -51,28 +51,35 @@ return {
 }
 "
 
+// Go's LookPath returns Partial; a failure comes back as Both("", err), which
+// is no path to run. Only a non-empty Ok counts.
+fn look_path(name: string) -> Option<string> {
+  match exec.LookPath(name) {
+    Partial.Ok(found) => if found.is_empty() { None } else { Some(found) },
+    Partial.Both(_, _) => None,
+    Partial.Err(_) => None,
+  }
+}
+
 fn find_pandoc() -> Result<string, error> {
   let from_env = os.Getenv("PANDOC")
   if !from_env.is_empty() { return Ok(from_env) }
-  match exec.LookPath("pandoc") {
-    Partial.Ok(found) => Ok(found),
-    Partial.Both(found, _) => Ok(found),
-    Partial.Err(_) => {
-      let home = os.UserHomeDir()?
-      let guess = filepath.Join(
-        home,
-        "AppData",
-        "Local",
-        "Pandoc",
-        "pandoc.exe",
-      )
-      match os.Stat(guess) {
-        Ok(_) => Ok(guess),
-        Err(_) => Err(errors.New(
-          "pandoc not found - install it, or set PANDOC to its path",
-        )),
-      }
-    },
+  if let Some(found) = look_path("pandoc") {
+    return Ok(found)
+  }
+  let home = os.UserHomeDir()?
+  let guess = filepath.Join(
+    home,
+    "AppData",
+    "Local",
+    "Pandoc",
+    "pandoc.exe",
+  )
+  match os.Stat(guess) {
+    Ok(_) => Ok(guess),
+    Err(_) => Err(errors.New(
+      "pandoc not found - install it, or set PANDOC to its path",
+    )),
   }
 }
 
@@ -193,6 +200,8 @@ fn convert_md(
 }
 
 // Converts each file, reporting one line per file, and returns how many failed.
+// Modes: 0 Word -> Markdown, 1 Markdown -> Word, 2 PDF -> Markdown,
+// 3 Markdown -> PDF.
 fn run_batch(
   pandoc: string,
   filter: string,
@@ -203,10 +212,11 @@ fn run_batch(
 ) -> int {
   let mut failed = 0
   for file in files {
-    let result = if mode == 0 {
-      convert_docx(pandoc, filter, file, out_dir)
-    } else {
-      convert_md(pandoc, file, out_dir)
+    let result = match mode {
+      0 => convert_docx(pandoc, filter, file, out_dir),
+      1 => convert_md(pandoc, file, out_dir),
+      2 => convert_pdf(file, out_dir),
+      _ => convert_md_to_pdf(pandoc, file, out_dir),
     }
     match result {
       Ok(target) => report(f"{filepath.Base(file)} -> {target}"),
@@ -219,9 +229,16 @@ fn run_batch(
   failed
 }
 
-// "<parent of the first input>-md" / "-docx", as the Python tools defaulted.
+// "<parent of the first input>-md" / "-docx" / "-pdf", as the Python tools
+// defaulted for Word and Markdown, with the matching folder for PDFs.
 fn default_out(files: Slice<string>, mode: int) -> string {
   if files.is_empty() { return "" }
   let parent = filepath.Dir(files[0])
-  if mode == 0 { f"{parent}-md" } else { f"{parent}-docx" }
+  if mode == 0 || mode == 2 {
+    f"{parent}-md"
+  } else if mode == 1 {
+    f"{parent}-docx"
+  } else {
+    f"{parent}-pdf"
+  }
 }

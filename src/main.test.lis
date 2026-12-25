@@ -1,4 +1,6 @@
 // The window's state: either direction, whatever the user hands it.
+import "go:path/filepath"
+
 #[test]
 fn markdown_files_switch_the_window_over() {
   let mut app = App {
@@ -36,4 +38,49 @@ fn word_files_switch_it_back() {
   }
   assert app.add(["notes.docx"]) == 1
   assert app.mode == 0
+}
+
+#[test]
+fn pdf_files_pick_the_pdf_direction() {
+  let mut app = App {
+    mode: 0,
+    files: [],
+    out: "stale",
+    log: ["stale"],
+    busy: false,
+    win: None,
+    ..,
+  }
+  assert app.add(["sheet.pdf"]) == 1
+  assert app.mode == 2
+  assert app.out == ""
+  assert app.log.is_empty()
+  // Markdown follows the PDF pair, not the Word pair
+  assert app.add(["notes.md"]) == 1
+  assert app.mode == 3
+  assert app.files.length() == 1
+  // another PDF switches back to PDF -> Markdown
+  assert app.add(["other.pdf"]) == 1
+  assert app.mode == 2
+  assert app.files.length() == 1
+}
+
+#[test]
+fn default_folders_cover_all_four_directions() {
+  let docx = [filepath.Join("work", "a.docx")]
+  let pdf = [filepath.Join("work", "b.pdf")]
+  assert default_out(docx, 0) == "work-md"
+  assert default_out(docx, 1) == "work-docx"
+  assert default_out(pdf, 2) == "work-md"
+  assert default_out(pdf, 3) == "work-pdf"
+  assert default_out([], 2) == ""
+}
+
+#[test]
+fn every_direction_has_its_extension_and_name() {
+  assert ext_of(0) == ".docx"
+  assert ext_of(1) == ".md"
+  assert ext_of(2) == ".pdf"
+  assert ext_of(3) == ".md"
+  assert kind_of(2) == "PDF files"
 }

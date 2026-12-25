@@ -14,12 +14,34 @@ struct App {
   win: Option<Ref<mygo.Window>>,
 }
 
+// Modes: 0 Word -> Markdown, 1 Markdown -> Word, 2 PDF -> Markdown,
+// 3 Markdown -> PDF.
 fn ext_of(mode: int) -> string {
-  if mode == 0 { ".docx" } else { ".md" }
+  if mode == 0 { ".docx" } else if mode == 1 { ".md" } else if mode == 2 { ".pdf" } else { ".md" }
 }
 
 fn kind_of(mode: int) -> string {
-  if mode == 0 { "Word documents" } else { "Markdown files" }
+  if mode == 0 {
+    "Word documents"
+  } else if mode == 1 {
+    "Markdown files"
+  } else if mode == 2 {
+    "PDF files"
+  } else {
+    "Markdown files"
+  }
+}
+
+// The direction a single file belongs to; Markdown follows the pair the
+// window is in, so Word picks Markdown -> Word and PDF picks Markdown -> PDF.
+fn mode_of(path: string, current: int) -> Option<int> {
+  if has_ext(path, ".docx") { return Some(0) }
+  if has_ext(path, ".pdf") { return Some(2) }
+  if has_ext(path, ".md") {
+    if current == 2 { return Some(3) }
+    return Some(1)
+  }
+  None
 }
 
 impl App {
@@ -27,16 +49,29 @@ impl App {
     self.log = self.log.append(text)
   }
 
-  // Takes the files of the direction it is in; files of the other direction
+  // Takes the files of the direction it is in. Files of another direction
   // switch it over, so either kind can be picked, dropped or named on the
   // command line. Returns how many were added.
   fn add(self: mut Ref<Self>, paths: Slice<string>) -> int {
-    let fits = paths.filter(|p| has_ext(p, ext_of(self.mode)))
-    if fits.is_empty() && paths.any(|p| has_ext(p, ext_of(1 - self.mode))) {
-      self.mode = 1 - self.mode
-      self.files = []
-      self.out = ""
-      self.log = []
+    let current = self.mode
+    let fits = paths.filter(|p| has_ext(p, ext_of(current)))
+    if fits.is_empty() {
+      let mut chosen: Option<int> = None
+      for path in paths.clone() {
+        if let None = chosen {
+          if let Some(mode) = mode_of(path, current) {
+            chosen = Some(mode)
+          }
+        }
+      }
+      if let Some(mode) = chosen {
+        if mode != current {
+          self.mode = mode
+          self.files = []
+          self.out = ""
+          self.log = []
+        }
+      }
     }
     let mut added = 0
     for path in paths {
@@ -55,13 +90,14 @@ fn seed_from_args(app: mut Ref<App>) {
   for i in 1..args.length() {
     let path = args[i]
     if is_dir(path) {
-      let added = app.add(dir_files(path, ".docx").append(dir_files(path, ".md")...))
+      let found = dir_files(path, ".docx").append(dir_files(path, ".pdf")...).append(dir_files(path, ".md")...)
+      let added = app.add(found)
       app.line(f"{added} {kind_of(app.mode)} in {path}")
-    } else if has_ext(path, ".docx") || has_ext(path, ".md") {
+    } else if has_ext(path, ".docx") || has_ext(path, ".pdf") || has_ext(path, ".md") {
       let added = app.add([path])
       if added > 0 { app.line(f"{filepath.Base(path)}: {kind_of(app.mode)}") }
     } else {
-      app.line(f"skipped {path}: not a folder, .docx or .md file")
+      app.line(f"skipped {path}: not a folder, .docx, .pdf or .md file")
     }
   }
 }
@@ -74,12 +110,12 @@ fn pick_files(app: mut Ref<App>) {
   let _ = mode
   task {
     let opts = mygo.OpenDialogOptions {
-      Title: "Choose Word or Markdown files",
+      Title: "Choose Word, PDF or Markdown files",
       Multiple: true,
       Filters: [
         mygo.FileFilter {
-          Name: "Word and Markdown",
-          Extensions: [".docx", ".md"],
+          Name: "Word, PDF and Markdown",
+          Extensions: [".docx", ".pdf", ".md"],
           ..,
         },
       ],
@@ -109,10 +145,11 @@ fn pick_folder(app: mut Ref<App>) {
       Ok(chosen) => if !chosen.is_empty() {
         let folder = chosen[0]
         win.Update(|| {
-          let added = app.add(dir_files(folder, ".docx").append(dir_files(
+          let found = dir_files(folder, ".docx").append(dir_files(
             folder,
-            ".md",
-          )...))
+            ".pdf",
+          )...).append(dir_files(folder, ".md")...)
+          let added = app.add(found)
           app.line(f"{added} {kind_of(app.mode)} in {folder}")
         })
       },
@@ -163,12 +200,16 @@ fn start_convert(app: mut Ref<App>) {
   app.out = out
   app.line(f"{files.length()} file(s) into {out}")
   task {
-    let pandoc = match find_pandoc() {
-      Ok(found) => found,
-      Err(e) => {
-        abort(app, win, f"error: {e} - install pandoc, or set PANDOC")
-        return
-      },
+    let pandoc = if mode == 2 {
+      ""
+    } else {
+      match find_pandoc() {
+        Ok(found) => found,
+        Err(e) => {
+          abort(app, win, f"error: {e} - install pandoc, or set PANDOC")
+          return
+        },
+      }
     }
     let filter = if mode == 0 {
       match write_filter() {
@@ -210,7 +251,7 @@ fn title_bar(c: Ref<ui.Context>) {
     .Children(|| {
       let _ = ui.Text(c, "docx2md").FontSize(18).Bold()
       let _ = ui
-        .Text(c, "Word and Markdown, equations and figures intact")
+        .Text(c, "Word, PDF and Markdown, either direction")
         .FontSize(12)
         .TextColor(t.TextMuted)
     })
@@ -279,7 +320,7 @@ fn empty_hint(c: Ref<ui.Context>) {
     .Center()
     .Children(|| {
       let _ = ui
-        .Text(c, "Drop .docx or .md files or folders here")
+        .Text(c, "Drop .docx, .pdf or .md files or folders here")
         .TextColor(t.TextMuted)
     })
 }
@@ -384,7 +425,14 @@ fn view(app: mut Ref<App>, c: Ref<ui.Context>) {
     .Gap(12)
     .Children(|| {
       title_bar(c)
-      let _ = ui.Segmented(c, &app.mode, "Word -> Markdown", "Markdown -> Word")
+      let _ = ui.Segmented(
+        c,
+        &app.mode,
+        "Word -> Markdown",
+        "Markdown -> Word",
+        "PDF -> Markdown",
+        "Markdown -> PDF",
+      )
       if app.mode != previous {
         app.files = []
         app.out = ""

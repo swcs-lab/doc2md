@@ -15,7 +15,7 @@ The same number lives in three places; change all of them:
 ## 2. Build and check
 
 ```sh
-lis test                          # 6 tests; they skip the sample comparisons when ../documents is absent
+lis test                          # 11 tests; skip optional parts when their tools or fixtures are absent
 release.cmd                       # -> docx2md.exe, 11 MB, icon + version info + DPI manifest
 ```
 

@@ -1,0 +1,51 @@
+// PDF engine tests: fixtures live in src/testdata so they travel with the repo.
+import "go:os"
+import "go:path/filepath"
+
+// Fixtures live in src/testdata; tests may run from the project root or src.
+fn fixture(name: string) -> string {
+  let beside = filepath.Join("testdata", name)
+  if existing_file(beside) { return beside }
+  let in_src = filepath.Join("src", "testdata", name)
+  if existing_file(in_src) { return in_src }
+  let up = filepath.Join("..", "src", "testdata", name)
+  if existing_file(up) { return up }
+  filepath.Join("..", "..", "docx2md", "src", "testdata", name)
+}
+
+#[test("pdf becomes markdown with its pictures")]
+fn pdf_becomes_markdown() -> Result<(), error> {
+  let source = fixture("sample.pdf")
+  let out = os.MkdirTemp("", "pdf2md-test-")?
+  let target = convert_pdf(source, out)?
+  let text = os.ReadFile(target)? as string
+  assert text.contains("# Sample Heading")
+  assert text.contains("tiny test PDF")
+  assert text.contains("](media/")
+  let media = dir_files(filepath.Join(out, "media"), ".png")
+  assert media.length() == 1
+  let bytes = os.ReadFile(media[0])?
+  assert !bytes.is_empty()
+  os.RemoveAll(out)?
+  Ok(())
+}
+
+#[test("markdown becomes pdf with pandoc and a browser or engine")]
+fn markdown_becomes_pdf() -> Result<(), error> {
+  let pandoc = match find_pandoc() {
+    Ok(found) => found,
+    Err(_) => return Ok(()),
+  }
+  let can_print = find_pdf_engine().is_some() || find_browser().is_some()
+  if !can_print { return Ok(()) }
+  let source = fixture("sample.md")
+  let out = os.MkdirTemp("", "md2pdf-test-")?
+  let target = convert_md_to_pdf(pandoc, source, out)?
+  assert target.ends_with(".pdf")
+  let bytes = os.ReadFile(target)?
+  assert bytes.length() > 1000
+  let head = bytes as string
+  assert head.contains("%PDF-")
+  os.RemoveAll(out)?
+  Ok(())
+}
